@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Smart OKLCH Palette Generator</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chroma-js/2.4.2/chroma.min.js"></script>
+    <style>
+        body { font-family: "Helvetica Neue", Arial, sans-serif; padding: 40px; background-color: #f0f2f5; color: #333; }
+        h2 { text-align: center; margin-bottom: 30px; color: #2c3e50; }
+        
+        .controls { 
+            background: #fff; 
+            padding: 30px; 
+            border-radius: 16px; 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05); 
+            max-width: 700px; 
+            margin: 0 auto 50px auto; 
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        .control-group { 
+            display: grid; 
+            grid-template-columns: 140px 1fr 80px;
+            align-items: center; 
+            gap: 15px;
+        }
+        
+        label { font-weight: bold; font-size: 14px; color: #555; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+        input[type="number"] { 
+            padding: 8px; border: 1px solid #ddd; border-radius: 6px; width: 100%; 
+            text-align: center; font-size: 16px; font-weight: bold; color: #333;
+        }
+        input[type="number"]:focus { outline: none; border-color: #3498db; background: #f0f8ff; }
+        input[type="color"] { 
+            border: none; width: 100%; height: 40px; cursor: pointer; border-radius: 6px; padding: 0; background: none;
+        }
+
+        #outputArea { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; }
+        .color-card {
+            width: 130px; height: 160px; border-radius: 12px; display: flex; flex-direction: column; 
+            align-items: center; justify-content: flex-end; padding-bottom: 20px; 
+            box-shadow: 0 4px 10px rgba(0,0,0,0.08); cursor: pointer; 
+            transition: transform 0.2s, box-shadow 0.2s; position: relative; background-color: #eee;
+        }
+        .color-card:hover { transform: translateY(-5px); box-shadow: 0 12px 25px rgba(0,0,0,0.15); }
+        .color-info {
+            background: rgba(255,255,255,0.95); padding: 6px 10px; border-radius: 6px; 
+            font-family: monospace; font-size: 14px; text-align: center; pointer-events: none;
+        }
+        
+        .toast {
+            position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(20px);
+            background: #2c3e50; color: #fff; padding: 12px 24px; border-radius: 30px;
+            opacity: 0; transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+            pointer-events: none; font-weight: bold; box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    </style>
+</head>
+<body>
+
+    <h2>🎨 Smart OKLCH Palette</h2>
+
+    <div class="controls">
+        <div class="control-group">
+            <label>色の数 (N)</label>
+            <input type="range" id="rangeN" value="6" min="2" max="30" 
+                   oninput="syncValues('N', this.value)">
+            <input type="number" id="numberN" value="6" min="2" max="30" 
+                   oninput="syncValues('N', this.value)">
+        </div>
+
+        <div class="control-group">
+            <label>色相の広がり (°)</label>
+            <input type="range" id="rangeSpread" value="360" min="0" max="360" 
+                   oninput="syncValues('Spread', this.value)">
+            <input type="number" id="numberSpread" value="360" min="0" max="360" 
+                   oninput="syncValues('Spread', this.value)">
+        </div>
+
+        <div class="control-group">
+            <label>ベースカラー</label>
+            <div style="grid-column: span 2;">
+                <input type="color" id="inputColor" value="#3498db" oninput="generateColors()">
+            </div>
+        </div>
+    </div>
+
+    <div id="outputArea"></div>
+    <div id="toast" class="toast">Copied!</div>
+
+    <script>
+        function syncValues(idSuffix, value) {
+            if (value === '') return;
+            let val = parseInt(value);
+            const rangeInput = document.getElementById('range' + idSuffix);
+            const min = parseInt(rangeInput.min);
+            const max = parseInt(rangeInput.max);
+
+            if (val < min) val = min;
+            if (val > max) val = max;
+
+            document.getElementById('range' + idSuffix).value = val;
+            document.getElementById('number' + idSuffix).value = val;
+            generateColors();
+        }
+
+        function generateColors() {
+            const baseHex = document.getElementById('inputColor').value;
+            const n = parseInt(document.getElementById('rangeN').value);
+            const spread = parseInt(document.getElementById('rangeSpread').value);
+
+            const outputArea = document.getElementById('outputArea');
+            outputArea.innerHTML = '';
+
+            const oklch = chroma(baseHex).oklch();
+            const startL = oklch[0];
+            const startC = oklch[1];
+            const startH = isNaN(oklch[2]) ? 0 : oklch[2];
+
+            let step;
+            if (spread === 360) {
+                step = 360 / n;
+            } else {
+                step = (n > 1) ? spread / (n - 1) : 0;
+            }
+
+            for (let i = 0; i < n; i++) {
+                const rotation = step * i; 
+                const newH = (startH + rotation) % 360;
+
+                const newColor = chroma.oklch(startL, startC, newH);
+                const hex = newColor.hex();
+                
+                const textColor = newColor.luminance() > 0.5 ? '#000' : '#fff';
+
+                const card = document.createElement('div');
+                card.className = 'color-card';
+                card.style.backgroundColor = hex;
+                card.onclick = () => copyToClipboard(hex);
+                
+                const info = document.createElement('div');
+                info.className = 'color-info';
+                info.innerText = hex;
+                
+                card.appendChild(info);
+                outputArea.appendChild(card);
+            }
+        }
+
+        function copyToClipboard(text) {
+            navigator.clipboard.writeText(text).then(() => {
+                const toast = document.getElementById('toast');
+                toast.innerText = text + " をコピーしました";
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 1500);
+            });
+        }
+
+        generateColors();
+    </script>
+</body>
+</html>
